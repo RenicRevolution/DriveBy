@@ -2,12 +2,12 @@
 
 An open-source Android app for selecting documents, photos and videos and preparing them for Google Drive. Built with Kotlin, Jetpack Compose and Android's system file picker.
 
-## İlk sürüm • 0.1.0-alpha
+## First release • 0.1.0-alpha
 
-- Android 10 ve üzeri. Türkçe ve İngilizce arayüz, açık ve koyu tema.
-- Sistem seçicisinden birden fazla dosya seçin. Aktarım önizlemesinde dosya adlarını ve boyutları kontrol edin.
-- Ana sayfa en son eklediğiniz 10 dosyayı gösterir. **Tümü** ile daha eski kayıtları da açın.
-- Bu sürüm yerel çalışır. Google hesabı bağlantısı ve buluta yükleme sonraki aşamadadır.
+Android 10 and above. Turkish and English interface, light and dark theme.
+- Select multiple files from the system selector. Check file names and sizes in the transfer preview.
+- The homepage shows the 10 files you last added. Open older records with **All**.
+- This version works locally. Google account connection and installation to the cloud are in the next stage.
 
 ## Build and test
 
