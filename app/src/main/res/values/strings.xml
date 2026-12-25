@@ -1,0 +1,36 @@
+<resources>
+    <string name="home">Home</string>
+    <string name="device">Device</string>
+    <string name="drive">Drive</string>
+    <string name="offline">Offline</string>
+    <string name="transfers">Transfers</string>
+    <string name="recent">Recent files</string>
+    <string name="all">All</string>
+    <string name="all_title">All recent files</string>
+    <string name="preview">Transfer preview</string>
+    <string name="pick">Select files</string>
+    <string name="more">Add files</string>
+    <string name="done">Done</string>
+    <string name="folders">Pinned folders</string>
+    <string name="pin">Pin a folder</string>
+    <string name="unpin">Unpin</string>
+    <string name="pin_info">Select a folder for quicker access.</string>
+    <string name="empty">Files you select will appear here.</string>
+    <string name="remove">Remove from history</string>
+    <string name="exclude">Remove from selection</string>
+    <string name="error">Some files could not be opened. Select them again.</string>
+    <string name="temporary">Access to some files may expire. Select them again if needed.</string>
+    <string name="no_viewer">No app can open this file.</string>
+    <string name="unknown">Size unknown</string>
+    <string name="back">Back</string>
+    <string name="menu">Options</string>
+    <string name="theme">Change theme</string>
+    <string name="search">Search recent files</string>
+    <string name="none">No matches</string>
+    <string name="close">Close</string>
+    <string name="local">Local preview only. Google Drive uploads are not available in this alpha.</string>
+    <string name="device_info">Choose files from your device using the system picker.</string>
+    <string name="drive_info">Google Drive connection is planned for the next milestone.</string>
+    <string name="offline_info">Saving Drive files for offline use is planned for a later version.</string>
+    <string name="selection">Selected files</string>
+</resources>

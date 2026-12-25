@@ -1,0 +1,36 @@
+<resources>
+    <string name="home">Ana sayfa</string>
+    <string name="device">Cihaz</string>
+    <string name="drive">Drive</string>
+    <string name="offline">Çevrimdışı</string>
+    <string name="transfers">Aktarımlar</string>
+    <string name="recent">Son dosyalar</string>
+    <string name="all">Tümü</string>
+    <string name="all_title">Tüm son dosyalar</string>
+    <string name="preview">Aktarım önizlemesi</string>
+    <string name="pick">Dosya seç</string>
+    <string name="more">Dosya ekle</string>
+    <string name="done">Bitti</string>
+    <string name="folders">Sabitlenen klasörler</string>
+    <string name="pin">Klasör sabitle</string>
+    <string name="unpin">Sabitlemeyi kaldır</string>
+    <string name="pin_info">Hızlı erişim için bir klasör seçin.</string>
+    <string name="empty">Seçtiğiniz dosyalar burada görünecek.</string>
+    <string name="remove">Geçmişten kaldır</string>
+    <string name="exclude">Seçimden çıkar</string>
+    <string name="error">Bazı dosyalar açılamadı. Tekrar seçin.</string>
+    <string name="temporary">Bazı dosyaların erişim izni sona erebilir. Gerekirse yeniden seçin.</string>
+    <string name="no_viewer">Bu dosyayı açabilen bir uygulama yok.</string>
+    <string name="unknown">Boyut bilinmiyor</string>
+    <string name="back">Geri</string>
+    <string name="menu">Seçenekler</string>
+    <string name="theme">Temayı değiştir</string>
+    <string name="search">Son dosyalarda ara</string>
+    <string name="none">Sonuç bulunamadı</string>
+    <string name="close">Kapat</string>
+    <string name="local">Yerel önizleme. Bu alfa sürümünde Google Drive yüklemeleri henüz kullanılamıyor.</string>
+    <string name="device_info">Sistem seçicisiyle cihazınızdan dosya seçin.</string>
+    <string name="drive_info">Google Drive bağlantısı bir sonraki aşamada eklenecek.</string>
+    <string name="offline_info">Drive dosyalarını çevrimdışı kaydetme sonraki sürümlerde eklenecek.</string>
+    <string name="selection">Seçilen dosyalar</string>
+</resources>
