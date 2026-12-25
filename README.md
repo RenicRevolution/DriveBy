@@ -24,7 +24,7 @@ Only files you explicitly select are referenced. Recent file metadata and Androi
 ## Test the history
 
 1. Pick more than ten files, then tap Done. Scroll through the newest ten on Home.
-2. Tap All (Tümü) and search for a file outside the first ten. Clear the query and return to Home.
+2. Tap All and search for a file outside the first ten. Clear the query and return to Home.
 3. Reopen the app to check that history survives restart. Re-select an older file to move it to the top.
 4. Remove it from history using its menu. Verify the original is still available in the system picker.
 5. Pin a local folder with + and tap it to start the picker there. Long-press the folder to unpin it.
