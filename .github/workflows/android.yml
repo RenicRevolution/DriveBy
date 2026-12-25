@@ -4,20 +4,63 @@ permissions:
   contents: read
 
 jobs:
-  debug:
+  build:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
-      - name: Test and build debug APK
-        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug
+      - name: Test and build
+        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleAlpha
       - uses: actions/upload-artifact@v4
         with:
           name: DriveBy-debug
           path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          name: unsigned-alpha-input
+          path: app/build/outputs/apk/alpha/app-alpha-unsigned.apk
+          retention-days: 1
+          if-no-files-found: error
+
+  sign-alpha:
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && github.repository == 'RenicRevolution/DriveBy'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned-alpha-input
+          path: input
+      - name: Verify and sign with the dedicated alpha certificate
+        id: signing
+        shell: bash
+        env:
+          DRIVEBY_ALPHA_KEYSTORE_B64: ${{ secrets.DRIVEBY_ALPHA_KEYSTORE_B64 }}
+          DRIVEBY_ALPHA_PASSWORD: ${{ secrets.DRIVEBY_ALPHA_PASSWORD }}
+        run: |
+          if [[ -z "$DRIVEBY_ALPHA_KEYSTORE_B64" && -z "$DRIVEBY_ALPHA_PASSWORD" && "$GITHUB_EVENT_NAME" != workflow_dispatch ]]; then
+            echo "::warning::Signing secrets missing. No signed alpha APK was produced."
+            exit 0
+          fi
+          bash scripts/sign-alpha.sh input/app-alpha-unsigned.apk DriveBy-alpha.apk
+          echo 'signed=true' >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: steps.signing.outputs.signed == 'true'
+        with:
+          name: DriveBy-alpha
+          path: DriveBy-alpha.apk
           if-no-files-found: error

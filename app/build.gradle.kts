@@ -16,6 +16,12 @@ android {
     }
     buildTypes {
         debug { applicationIdSuffix = ".debug" }
+        create("alpha") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".alpha"
+            matchingFallbacks += "release"
+            signingConfig = null
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

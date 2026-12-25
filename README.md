@@ -16,9 +16,13 @@ Android 10 or later. Turkish and English interfaces with light and dark themes.
 
 Use JDK 17 and Android SDK 35. Run `./gradlew :app:testDebugUnitTest :app:assembleDebug`. The debug APK is generated in `app/build/outputs/apk/debug/`.
 
-On your phone, sign in to GitHub and open [Actions](https://github.com/RenicRevolution/DriveBy/actions). Select a successful Android build. Under **Artifacts**, download **DriveBy-debug** and extract the APK.
+## Signed alpha updates
 
-Test builds use a debug certificate which can change across builds. They are separate from future stable releases.
+In [Actions](https://github.com/RenicRevolution/DriveBy/actions), open a successful Android run on `main`. Sign in and download **DriveBy-alpha** from Artifacts, extract the ZIP, and install `DriveBy-alpha.apk`. This variant installs separately from **DriveBy-debug**. Debug certificates may change. The unsigned input is for CI only.
+
+The alpha application ID is `io.github.renicrevolution.driveby.alpha`. Its signing certificate SHA-1 for Android OAuth is `5D:00:81:17:D5:85:46:7B:37:8B:E1:0C:AB:7D:4F:60:2A:AA:A5:76`. Future production releases need their own key and OAuth client.
+
+Maintainers configure the encrypted PKCS#12 keystore (alias `driveby-alpha`) as the Base64 repository secret `DRIVEBY_ALPHA_KEYSTORE_B64` and its password as `DRIVEBY_ALPHA_PASSWORD`. Keep a separate secure backup. Run Android manually on main after setup. Signing verifies the pinned certificate before upload. Without both secrets, no signed alpha artifact is available.
 
 ## Privacy
 
