@@ -13,6 +13,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.*
@@ -38,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.IntentCompat
 
 private val Light = lightColorScheme(
     primary = Color(0xFFAC4964), onPrimary = Color.White,
@@ -56,9 +58,11 @@ private val Dark = darkColorScheme(
 
 class MainActivity : ComponentActivity() {
     private val library by viewModels<Library>()
+    private val drive by viewModels<DriveModel>()
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (savedInstanceState == null) receiveShare(intent)
         val prefs = getSharedPreferences("ui", MODE_PRIVATE)
         setContent {
             val systemDark = isSystemInDarkTheme()
@@ -70,13 +74,31 @@ class MainActivity : ComponentActivity() {
                 }
             }
             MaterialTheme(colorScheme = if (dark) Dark else Light) {
-                DriveBy(library) {
+                DriveBy(library, drive) {
                     dark = !dark
                     prefs.edit().putBoolean("dark", dark).apply()
                 }
             }
         }
     }
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        receiveShare(intent)
+    }
+
+    private fun receiveShare(intent: Intent) {
+        val uris = when (intent.action) {
+            Intent.ACTION_SEND -> listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
+            Intent.ACTION_SEND_MULTIPLE ->
+                IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
+            else -> return
+        }
+        val clip = intent.clipData
+        val shared = if (uris.isNotEmpty() || clip == null) uris
+            else (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }
+        library.enqueueShare(shared)
+    }
+
 }
 
 private enum class Page(val title: Int, val icon: ImageVector) {
@@ -88,14 +110,40 @@ private enum class Page(val title: Int, val icon: ImageVector) {
 }
 
 @Composable
-private fun DriveBy(library: Library, changeTheme: () -> Unit) {
+private fun DriveBy(library: Library, drive: DriveModel, changeTheme: () -> Unit) {
     val state by library.state.collectAsState()
+    val cloud by drive.state.collectAsState()
+    val batch = cloud.batch
+    val incoming by library.sharedUris.collectAsState()
     val context = LocalContext.current
     val palette = MaterialTheme.colorScheme
     var page by rememberSaveable { mutableStateOf(Page.Home) }
     var all by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     var previous by rememberSaveable { mutableStateOf(Page.Home) }
+    var choosingDestination by rememberSaveable { mutableStateOf(false) }
+    val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+        drive.consentResult(result.data.takeIf { result.resultCode == android.app.Activity.RESULT_OK })
+    }
+    LaunchedEffect(cloud.consent) {
+        val pending = cloud.consent ?: return@LaunchedEffect
+        drive.consumeConsent()
+        try {
+            consent.launch(IntentSenderRequest.Builder(pending).build())
+        } catch (_: IllegalStateException) {
+            drive.consentLaunchFailed()
+        }
+    }
+    LaunchedEffect(incoming, state.busy) {
+        if (incoming.isNotEmpty() && !state.busy) {
+            if (page != Page.Transfers) previous = page
+            choosingDestination = false
+            all = false
+            query = ""
+            page = Page.Transfers
+            library.selectShared()
+        }
+    }
     val scroll = rememberLazyListState()
     val historyScroll = rememberLazyListState()
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -128,6 +176,10 @@ private fun DriveBy(library: Library, changeTheme: () -> Unit) {
     }
     fun back() {
         if (all) { all = false; query = "" }
+        else if (page == Page.Drive && choosingDestination) {
+            choosingDestination = false
+            page = Page.Transfers
+        } else if (page == Page.Drive && cloud.path.size > 1 && !cloud.busy && cloud.connected) drive.up()
         else if (page == Page.Transfers) page = previous
         else page = Page.Home
     }
@@ -146,7 +198,7 @@ private fun DriveBy(library: Library, changeTheme: () -> Unit) {
                 val title = when {
                     all -> stringResource(R.string.all_title)
                     page == Page.Home -> "DriveBy"
-                    page == Page.Transfers -> stringResource(R.string.preview)
+                    page == Page.Transfers && batch == null -> stringResource(R.string.preview)
                     else -> stringResource(page.title)
                 }
                 Text(title, Modifier.weight(1f).padding(start = 8.dp),
@@ -161,19 +213,27 @@ private fun DriveBy(library: Library, changeTheme: () -> Unit) {
         },
         bottomBar = {
             Column {
-                if (!all && (page == Page.Home || page == Page.Device || page == Page.Transfers)) {
+                if (!all && (page == Page.Home || page == Page.Device || page == Page.Transfers && batch == null)) {
+                    val preview = page == Page.Transfers && state.selection.isNotEmpty()
                     Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        val preview = page == Page.Transfers && state.selection.isNotEmpty()
-                        Button(onClick = { choose() }, enabled = !state.busy,
-                            modifier = Modifier.weight(1f).heightIn(min = 54.dp)) {
-                            Icon(Icons.Outlined.Add, null)
-                            Spacer(Modifier.width(8.dp))
-                            Text(stringResource(if (preview) R.string.more else R.string.pick))
-                        }
-                        if (preview) OutlinedButton(onClick = { library.clearSelection(); page = Page.Home },
-                            enabled = !state.busy, modifier = Modifier.heightIn(min = 54.dp)) {
-                            Text(stringResource(R.string.done))
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (preview) {
+                            OutlinedIconButton(onClick = { choose() }, enabled = !state.busy,
+                                modifier = Modifier.size(54.dp)) {
+                                Icon(Icons.Outlined.Add, stringResource(R.string.more))
+                            }
+                            Button(onClick = { if (drive.start(state.selection)) library.clearSelection() },
+                                enabled = !state.busy && cloud.connected && !cloud.busy && cloud.destination.isNotEmpty(),
+                                modifier = Modifier.weight(1f).heightIn(min = 54.dp)) {
+                                Text(stringResource(R.string.drive_upload))
+                            }
+                        } else {
+                            Button(onClick = { choose() }, enabled = !state.busy,
+                                modifier = Modifier.weight(1f).heightIn(min = 54.dp)) {
+                                Icon(Icons.Outlined.Add, null)
+                                Spacer(Modifier.width(8.dp))
+                                Text(stringResource(R.string.pick))
+                            }
                         }
                     }
                 }
@@ -183,6 +243,7 @@ private fun DriveBy(library: Library, changeTheme: () -> Unit) {
                         NavigationBarItem(selected = tab == page && !all,
                             onClick = {
                                 if (tab == Page.Transfers && page != tab) previous = page
+                                choosingDestination = false
                                 all = false
                                 query = ""
                                 page = tab
@@ -199,7 +260,9 @@ private fun DriveBy(library: Library, changeTheme: () -> Unit) {
         }
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
-            if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (state.busy || cloud.busy && (page == Page.Drive || page == Page.Transfers)) {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
             if (all) OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 20.dp),
                 singleLine = true, placeholder = { Text(stringResource(R.string.search)) },
                 leadingIcon = { Icon(Icons.Outlined.Search, null) })
@@ -222,7 +285,9 @@ private fun DriveBy(library: Library, changeTheme: () -> Unit) {
                 state = listState,
                 contentPadding = PaddingValues(vertical = 12.dp)
             ) {
-                if (!all && page == Page.Home && state.selection.isNotEmpty()) {
+                if (!all && page == Page.Home && batch?.running == true) {
+                    item { HomeUploadPanel(batch) { previous = page; page = Page.Transfers } }
+                } else if (!all && page == Page.Home && state.selection.isNotEmpty()) {
                     item {
                         Surface(onClick = { previous = page; page = Page.Transfers },
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
@@ -274,13 +339,27 @@ private fun DriveBy(library: Library, changeTheme: () -> Unit) {
                             FileRow(file, R.string.remove) { library.forget(file) }
                         }
                     }
+                    page == Page.Transfers && batch != null -> {
+                        item { DriveBatchHeader(cloud, batch, drive) }
+                        items(batch.items, key = { it.source.uri }) { DriveUploadRow(it) }
+                    }
                     page == Page.Transfers -> {
-                        item { Info(R.string.local) }
+                        item {
+                            DrivePreview(cloud, state.selection, drive) {
+                                choosingDestination = true
+                                page = Page.Drive
+                            }
+                        }
                         items(state.selection, key = { it.uri }) { file ->
                             FileRow(file, R.string.exclude) { library.exclude(file) }
                         }
                     }
-                    page == Page.Drive -> item { Info(R.string.drive_info) }
+                    page == Page.Drive -> drivePage(cloud, drive) {
+                        drive.chooseCurrentFolder()
+                        if (!choosingDestination) previous = Page.Drive
+                        choosingDestination = false
+                        page = Page.Transfers
+                    }
                     page == Page.Offline -> item { Info(R.string.offline_info) }
                 }
             }
@@ -289,7 +368,7 @@ private fun DriveBy(library: Library, changeTheme: () -> Unit) {
 }
 
 @Composable
-private fun Info(id: Int) {
+internal fun Info(id: Int) {
     Text(stringResource(id), Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
         color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

@@ -12,9 +12,12 @@ import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -89,6 +92,18 @@ class Library(app: Application) : AndroidViewModel(app) {
     private val events = Channel<Int>(Channel.BUFFERED)
     val notices = events.receiveAsFlow()
     val state = MutableStateFlow(LibraryState())
+    private val pendingShare = MutableStateFlow<List<Uri>>(emptyList())
+    val sharedUris = pendingShare.asStateFlow()
+
+    fun enqueueShare(uris: List<Uri>) {
+        val content = uris.filter { it.scheme == ContentResolver.SCHEME_CONTENT }
+        pendingShare.update { (it + content).distinct() }
+        if (uris.isNotEmpty() && content.isEmpty()) events.trySend(R.string.error)
+    }
+
+    fun selectShared() {
+        if (!state.value.busy) select(pendingShare.getAndUpdate { emptyList() })
+    }
 
     init { refresh {} }
 
@@ -101,6 +116,8 @@ class Library(app: Application) : AndroidViewModel(app) {
                     db.read(false) to db.read(true)
                 }
                 state.update { it.copy(files = files, folders = folders) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (_: Exception) {
                 events.trySend(R.string.error)
             } finally {
