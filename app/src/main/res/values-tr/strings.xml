@@ -29,7 +29,7 @@
     <string name="none">Sonuç bulunamadı</string>
     <string name="close">Kapat</string>
     <string name="device_info">Sistem seçicisiyle cihazınızdan dosya seçin.</string>
-    <string name="offline_info">Drive dosyalarını çevrimdışı kaydetme sonraki sürümlerde eklenecek.</string>
+    <string name="offline_info">Drive’da dosyanın yanındaki Çevrimdışı kaydet düğmesini kullan.</string>
     <string name="selection">Seçilen dosyalar</string>
     <string name="drive_up">Üst klasör</string>
     <string name="drive_refresh">Yenile</string>
@@ -46,7 +46,6 @@
     <string name="drive_change_folder">Klasörü değiştir</string>
     <string name="drive_copy_note">DriveBy yeni kopyalar oluşturur ve kaynak dosyaları korur.</string>
     <string name="drive_upload">Drive’a yükle</string>
-    <string name="drive_keep_open">Yükleme tamamlanana kadar DriveBy’ı açık tut.</string>
     <string name="drive_stop">Durdur</string>
     <string name="drive_retry">Yeniden dene</string>
     <string name="drive_retry_note">Bağlantı kesildiyse yeniden yüklemeden önce mevcut kopyayı kontrol etmek için buradan tekrar dene.</string>
@@ -75,4 +74,31 @@
         <item quantity="one">%d dosya</item>
         <item quantity="other">%d dosya</item>
     </plurals>
+    <string name="transfer_notification">DriveBy aktarımları</string>
+    <string name="transfer_background">Aktarımlar arka planda sürebilir.</string>
+    <string name="transfer_parallel">Paralel aktarım sınırı: %1$d</string>
+    <string name="transfer_workers">Etkin aktarımlar: %1$d</string>
+    <string name="transfer_cancelled">İptal edildi</string>
+    <string name="transfer_retrying">Yeniden deneniyor</string>
+    <string name="transfer_start_failed">Android arka plan aktarımını başlatamadı. DriveBy’ı açıp yeniden dene.</string>
+    <string name="queue_storage_failed">Aktarım kuyruğu kaydedilemedi. Cihazdaki boş alanı kontrol et.</string>
+    <string name="offline_save">Çevrimdışı kaydet</string>
+    <string name="offline_saved">Çevrimdışı kullanılabilir</string>
+    <string name="offline_remove">Kopyayı kaldır</string>
+    <string name="offline_remove_failed">Çevrimdışı kopya kaldırılamadı.</string>
+    <string name="offline_downloading">İndiriliyor · %1$s</string>
+    <string name="transfer_network">Ağ bağlantısı bekleniyor</string>
+    <string name="transfer_adaptive">Paralelliği otomatik ayarla</string>
+    <string name="transfer_speeds">↑ %1$s/sn  ↓ %2$s/sn</string>
+    <string name="transfer_total">%2$d dosyanın %1$d tanesi yüklendi</string>
+    <string name="transfer_pause">Duraklat</string>
+    <string name="transfer_cancel">İptal et</string>
+    <string name="transfer_priority">Öncelik %1$d · Değiştirmek için dokun</string>
+    <string name="transfer_auto_retry">Aktarımları otomatik yeniden dene</string>
+    <string name="transfer_eta">Yaklaşık %1$d dk kaldı</string>
+    <string name="offline_limit">Çevrimdışı depolama sınırı: %1$d GB</string>
+    <string name="offline_quota">Çevrimdışı depolama sınırı aşılacak. Bir yerel kopyayı kaldır veya sınırı artır.</string>
+    <string name="transfer_history">Aktarım geçmişi</string>
+    <string name="transfer_receipt">%1$d yüklendi · %2$d iptal edildi</string>
+    <string name="drive_more_files">Daha fazla dosya yükle</string>
 </resources>

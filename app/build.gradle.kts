@@ -2,6 +2,7 @@ plugins {
     id("com.android.application") version "8.9.2"
     id("org.jetbrains.kotlin.android") version "2.1.20"
     id("org.jetbrains.kotlin.plugin.compose") version "2.1.20"
+    id("org.jetbrains.kotlin.kapt") version "2.1.20"
 }
 
 android {
@@ -11,8 +12,8 @@ android {
         applicationId = "io.github.renicrevolution.driveby"
         minSdk = 29
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.2.1-alpha"
+        versionCode = 4
+        versionName = "0.3.0-alpha"
     }
     buildTypes {
         debug { applicationIdSuffix = ".debug" }
@@ -40,6 +41,9 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.7")
     implementation("com.google.android.gms:play-services-auth:22.0.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("androidx.room:room-runtime:2.7.2")
+    kapt("androidx.room:room-compiler:2.7.2")
+    implementation("androidx.work:work-runtime:2.10.2")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.8.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")

@@ -58,7 +58,7 @@ private val Dark = darkColorScheme(
 
 class MainActivity : ComponentActivity() {
     private val library by viewModels<Library>()
-    private val drive by viewModels<DriveModel>()
+    private val drive get() = (application as DriveByApp).drive
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -113,7 +113,18 @@ private enum class Page(val title: Int, val icon: ImageVector) {
 private fun DriveBy(library: Library, drive: DriveModel, changeTheme: () -> Unit) {
     val state by library.state.collectAsState()
     val cloud by drive.state.collectAsState()
+    val notificationContext = LocalContext.current
     val batch = cloud.batch
+    var requestedNotification by rememberSaveable { mutableStateOf(false) }
+    val notification = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    LaunchedEffect(cloud.transferring) {
+        if (cloud.transferring && !requestedNotification && android.os.Build.VERSION.SDK_INT >= 33 &&
+            androidx.core.content.ContextCompat.checkSelfPermission(notificationContext, android.Manifest.permission.POST_NOTIFICATIONS) !=
+                android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestedNotification = true
+            notification.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
     val incoming by library.sharedUris.collectAsState()
     val context = LocalContext.current
     val palette = MaterialTheme.colorScheme
@@ -340,11 +351,15 @@ private fun DriveBy(library: Library, drive: DriveModel, changeTheme: () -> Unit
                         }
                     }
                     page == Page.Transfers && batch != null -> {
+                        item { TransferSettings(cloud, drive) }
                         item { DriveBatchHeader(cloud, batch, drive) }
-                        items(batch.items, key = { it.source.uri }) { DriveUploadRow(it) }
+                        itemsIndexed(batch.items, key = { _, item -> item.transferId }) { index, item ->
+                            DriveUploadRow(item) { UploadActions(cloud, batch, index, drive) }
+                        }
                     }
                     page == Page.Transfers -> {
                         item {
+                            TransferSettings(cloud, drive)
                             DrivePreview(cloud, state.selection, drive) {
                                 choosingDestination = true
                                 page = Page.Drive
@@ -353,6 +368,7 @@ private fun DriveBy(library: Library, drive: DriveModel, changeTheme: () -> Unit
                         items(state.selection, key = { it.uri }) { file ->
                             FileRow(file, R.string.exclude) { library.exclude(file) }
                         }
+                        transferHistory(cloud)
                     }
                     page == Page.Drive -> drivePage(cloud, drive) {
                         drive.chooseCurrentFolder()
@@ -360,7 +376,7 @@ private fun DriveBy(library: Library, drive: DriveModel, changeTheme: () -> Unit
                         choosingDestination = false
                         page = Page.Transfers
                     }
-                    page == Page.Offline -> item { Info(R.string.offline_info) }
+                    page == Page.Offline -> offlinePage(cloud, drive)
                 }
             }
         }

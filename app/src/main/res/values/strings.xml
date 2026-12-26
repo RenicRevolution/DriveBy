@@ -29,7 +29,7 @@
     <string name="none">No matches</string>
     <string name="close">Close</string>
     <string name="device_info">Choose files from your device using the system picker.</string>
-    <string name="offline_info">Saving Drive files for offline use is planned for a later version.</string>
+    <string name="offline_info">Use Save offline next to a file in Drive.</string>
     <string name="selection">Selected files</string>
     <string name="drive_up">Parent folder</string>
     <string name="drive_refresh">Refresh</string>
@@ -46,7 +46,6 @@
     <string name="drive_change_folder">Change folder</string>
     <string name="drive_copy_note">DriveBy creates new copies and keeps the original files.</string>
     <string name="drive_upload">Upload to Drive</string>
-    <string name="drive_keep_open">Keep DriveBy open until the upload finishes.</string>
     <string name="drive_stop">Stop</string>
     <string name="drive_retry">Retry</string>
     <string name="drive_retry_note">If a connection dropped, retry here to check the existing copy before uploading again.</string>
@@ -75,4 +74,31 @@
         <item quantity="one">%d file</item>
         <item quantity="other">%d files</item>
     </plurals>
+    <string name="transfer_notification">DriveBy transfers</string>
+    <string name="transfer_background">Transfers can continue in the background.</string>
+    <string name="transfer_parallel">Parallel transfers: %1$d</string>
+    <string name="transfer_workers">Active transfers: %1$d</string>
+    <string name="transfer_cancelled">Cancelled</string>
+    <string name="transfer_retrying">Retrying</string>
+    <string name="transfer_start_failed">Android could not start the background transfer. Open DriveBy and retry.</string>
+    <string name="queue_storage_failed">The transfer queue could not be saved. Check the device’s free space.</string>
+    <string name="offline_save">Save offline</string>
+    <string name="offline_saved">Available offline</string>
+    <string name="offline_remove">Remove copy</string>
+    <string name="offline_remove_failed">Could not remove the offline copy.</string>
+    <string name="offline_downloading">Downloading %1$s</string>
+    <string name="transfer_network">Waiting for network</string>
+    <string name="transfer_adaptive">Adjust concurrency automatically</string>
+    <string name="transfer_speeds">↑ %1$s/s  ↓ %2$s/s</string>
+    <string name="transfer_total">%1$d of %2$d files uploaded</string>
+    <string name="transfer_pause">Pause</string>
+    <string name="transfer_cancel">Cancel</string>
+    <string name="transfer_priority">Priority %1$d · Tap to change</string>
+    <string name="transfer_auto_retry">Retry transfers automatically</string>
+    <string name="transfer_eta">About %1$d min left</string>
+    <string name="offline_limit">Offline storage limit: %1$d GB</string>
+    <string name="offline_quota">The offline storage limit would be exceeded. Remove a local copy or increase the limit.</string>
+    <string name="transfer_history">Transfer history</string>
+    <string name="transfer_receipt">%1$d uploaded · %2$d cancelled</string>
+    <string name="drive_more_files">Load more files</string>
 </resources>

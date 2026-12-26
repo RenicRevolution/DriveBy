@@ -1,5 +1,10 @@
 package io.github.renicrevolution.driveby
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
@@ -33,6 +38,8 @@ private const val CHUNK_BYTES = 1024 * 1024
 private val Json = "application/json; charset=utf-8".toMediaType()
 private val EmptyBody = byteArrayOf().toRequestBody()
 
+internal data class DrivePage(val files: List<DriveFile>, val next: String?)
+
 internal data class DriveAccount(val id: String, val email: String?, val name: String?)
 internal data class DriveFile(
     val id: String,
@@ -45,7 +52,13 @@ internal data class DriveFile(
     val isFolder: Boolean get() = mimeType == FOLDER_MIME
 }
 
-internal class DriveHttpException(val status: Int, val reason: String?) : IOException("Drive HTTP $status")
+internal class DriveHttpException(
+    val status: Int,
+    val reason: String?,
+    val retryAfterMs: Long = 0,
+) : IOException("Drive HTTP $status") {
+    val rateLimited get() = status == 429 || reason in listOf("rateLimitExceeded", "userRateLimitExceeded")
+}
 internal class DriveVerificationException : IOException("Drive could not confirm the uploaded copy")
 internal class DriveProtocolException : IOException("Unexpected Drive response")
 
@@ -73,7 +86,14 @@ internal class DriveApi(
             } catch (_: DriveProtocolException) {
                 null
             }
-            throw DriveHttpException(code, reason)
+            val retryAfter = headers["Retry-After"]?.let { value ->
+                value.toLongOrNull()?.coerceIn(0, 86_400)?.times(1_000)
+                    ?: runCatching {
+                        val until = java.time.ZonedDateTime.parse(value, java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME)
+                        (until.toInstant().toEpochMilli() - System.currentTimeMillis()).coerceIn(0, 86_400_000)
+                    }.getOrDefault(0)
+            } ?: 0
+            throw DriveHttpException(code, reason, retryAfter)
         }
     }
 
@@ -90,27 +110,32 @@ internal class DriveApi(
         return folders.minByOrNull { it.id } ?: createFolder(token, "root", "DriveBy", home = true)
     }
 
-    suspend fun children(token: String, folderId: String): List<DriveFile> {
+    suspend fun childrenPage(token: String, folderId: String, cursor: String? = null): DrivePage {
         require(folderId.matches(Regex("[A-Za-z0-9_-]+")))
-        return list(token, "'$folderId' in parents and trashed = false")
+        return listPage(token, "'$folderId' in parents and trashed = false", cursor)
     }
 
     private suspend fun list(token: String, filter: String): List<DriveFile> {
         val files = mutableListOf<DriveFile>()
         val seen = mutableSetOf<String>()
-        var page: String? = null
+        var cursor: String? = null
         do {
-            val u = url("drive/v3/files",
-                "q" to filter, "fields" to "nextPageToken,files($FILE_FIELDS)",
-                "pageSize" to "100", "orderBy" to "folder,name_natural")
-                .newBuilder().apply { if (page != null) addQueryParameter("pageToken", page) }.build()
-            val body = send(request(token, u).build()).checked().json()
-            val entries = body.optJSONArray("files") ?: JSONArray()
-            repeat(entries.length()) { files += parseFile(entries.getJSONObject(it)) }
-            page = body.textOrNull("nextPageToken")
-            if (page != null && !seen.add(page)) throw DriveProtocolException()
-        } while (page != null)
+            val page = listPage(token, filter, cursor)
+            files += page.files
+            cursor = page.next
+            if (cursor != null && !seen.add(cursor)) throw DriveProtocolException()
+        } while (cursor != null)
         return files.distinctBy { it.id }
+    }
+
+    private suspend fun listPage(token: String, filter: String, cursor: String?): DrivePage {
+        val u = url("drive/v3/files",
+            "q" to filter, "fields" to "nextPageToken,files($FILE_FIELDS)",
+            "pageSize" to "100", "orderBy" to "folder,name_natural"
+        ).newBuilder().apply { if (cursor != null) addQueryParameter("pageToken", cursor) }.build()
+        val body = send(request(token, u).build()).checked().json()
+        val entries = body.optJSONArray("files") ?: JSONArray()
+        return DrivePage(List(entries.length()) { parseFile(entries.getJSONObject(it)) }, body.textOrNull("nextPageToken"))
     }
 
     suspend fun createFolder(token: String, parent: String, name: String, home: Boolean = false): DriveFile {
@@ -138,6 +163,8 @@ internal class DriveApi(
         source: Entry,
         file: File,
         md5: String,
+        previousSession: String? = null,
+        saveSession: suspend (String) -> Unit = {},
         progress: (Long) -> Unit,
     ): DriveFile {
         val size = file.length()
@@ -154,12 +181,12 @@ internal class DriveApi(
                     .build()
                 parseFile(send(request(token, u).post(body).build()).checked().json())
             } else {
-                uploadInChunks(token, metadata, file, mime, progress)
+                uploadInChunks(token, metadata, file, mime, previousSession, saveSession, progress)
             }
             return verify(created, remoteId, folderId, size, md5)
         } catch (failure: IOException) {
-            if (failure is DriveHttpException && failure.status in 400..499 &&
-                failure.status !in listOf(408, 409, 410, 429)
+            if (failure is DriveHttpException && (failure.rateLimited || failure.retryAfterMs > 0 ||
+                    failure.status in 400..499 && failure.status !in listOf(404, 408, 409, 410))
             ) throw failure
             val existing = find(token, remoteId) ?: throw failure
             return verify(existing, remoteId, folderId, size, md5)
@@ -178,27 +205,37 @@ internal class DriveApi(
         metadata: JSONObject,
         file: File,
         mime: MediaType,
+        previousSession: String?,
+        saveSession: suspend (String) -> Unit,
         progress: (Long) -> Unit,
     ): DriveFile {
         val size = file.length()
         val u = url("upload/drive/v3/files", "uploadType" to "resumable", "fields" to FILE_FIELDS)
-        val initiation = send(request(token, u)
-            .header("X-Upload-Content-Type", mime.toString())
-            .header("X-Upload-Content-Length", size.toString())
-            .post(metadata.toString().toRequestBody(Json)).build()).checked()
-        // Never send a bearer token to an arbitrary Location supplied by a server.
-        val session = initiation.headers["Location"]?.let(u::resolve)?.takeIf { candidate ->
-            (candidate.scheme == apiOrigin.scheme && candidate.host == apiOrigin.host &&
-                candidate.port == apiOrigin.port ||
-                apiOrigin.host == "www.googleapis.com" && candidate.isHttps && candidate.port == 443 &&
-                candidate.host in listOf("content.googleapis.com", "drive.googleapis.com")) &&
-                candidate.encodedPath == "/upload/drive/v3/files" &&
-                !candidate.queryParameter("upload_id").isNullOrBlank()
-        } ?: throw DriveProtocolException()
+        var session = previousSession?.let(u::resolve)?.takeIf(::validSession)
+        var offset = 0L
+        if (session != null) {
+            val reply = probe(token, session, size)
+            when (reply.code) {
+                404, 410 -> session = null
+                308 -> {
+                    offset = acknowledged(reply, size)
+                    progress(offset)
+                }
+                else -> return parseFile(reply.checked().json())
+            }
+        }
+        if (session == null) {
+            val initiation = send(request(token, u)
+                .header("X-Upload-Content-Type", mime.toString())
+                .header("X-Upload-Content-Length", size.toString())
+                .post(metadata.toString().toRequestBody(Json)).build()).checked()
+            session = initiation.headers["Location"]?.let(u::resolve)?.takeIf(::validSession)
+                ?: throw DriveProtocolException()
+            saveSession(session.toString())
+        }
 
         val buffer = ByteArray(CHUNK_BYTES)
         RandomAccessFile(file, "r").use { input ->
-            var offset = 0L
             var stalled = 0
             while (offset < size) {
                 val end = minOf(offset + buffer.size, size)
@@ -210,10 +247,7 @@ internal class DriveApi(
                 val reply = sendChunk(put, token, session, size)
                 if (reply.code != 308) return parseFile(reply.checked().json())
 
-                val range = reply.headers["Range"]
-                val acknowledged = if (range == null) 0L else
-                    Regex("bytes=0-(\\d+)").matchEntire(range)?.groupValues?.get(1)?.toLongOrNull()
-                        ?.takeIf { it in 0 until end }?.plus(1) ?: throw DriveProtocolException()
+                val acknowledged = acknowledged(reply, end)
                 if (acknowledged < offset) throw DriveProtocolException()
                 if (acknowledged == offset) {
                     if (++stalled == 3) throw DriveProtocolException()
@@ -228,16 +262,35 @@ internal class DriveApi(
         throw DriveVerificationException()
     }
 
+    private fun validSession(candidate: HttpUrl): Boolean =
+        ((candidate.scheme == apiOrigin.scheme && candidate.host == apiOrigin.host &&
+            candidate.port == apiOrigin.port) ||
+            (apiOrigin.host == "www.googleapis.com" && candidate.isHttps && candidate.port == 443 &&
+                candidate.host in listOf("content.googleapis.com", "drive.googleapis.com"))) &&
+            candidate.username.isEmpty() && candidate.password.isEmpty() &&
+            candidate.encodedPath == "/upload/drive/v3/files" &&
+            !candidate.queryParameter("upload_id").isNullOrBlank()
+
+    private fun acknowledged(reply: Reply, end: Long): Long {
+        val range = reply.headers["Range"] ?: return 0
+        return Regex("bytes=0-(\\d+)").matchEntire(range)?.groupValues?.get(1)?.toLongOrNull()
+            ?.takeIf { it in 0 until end }?.plus(1) ?: throw DriveProtocolException()
+    }
+
+    private suspend fun probe(token: String, session: HttpUrl, size: Long): Reply =
+        send(request(token, session).header("Content-Range", "bytes */$size").put(EmptyBody).build())
+
     private suspend fun sendChunk(put: Request, token: String, session: HttpUrl, size: Long): Reply {
         val attempted = try {
             send(put)
         } catch (_: IOException) {
             null
         }
-        if (attempted != null && attempted.code !in 500..599 && attempted.code !in listOf(408, 429)) return attempted
+        if (attempted != null && (attempted.headers["Retry-After"] != null ||
+                attempted.code !in 500..599 && attempted.code != 408)) return attempted
         delay(600)
         // A timeout can happen after Drive accepted the chunk. Ask what it received before resending.
-        return send(request(token, session).header("Content-Range", "bytes */$size").put(EmptyBody).build())
+        return probe(token, session, size)
     }
 
     private fun verify(file: DriveFile, id: String, folderId: String, size: Long, md5: String): DriveFile {
@@ -267,19 +320,93 @@ internal class DriveApi(
     private fun request(token: String, url: HttpUrl): Request.Builder =
         Request.Builder().url(url).header("Authorization", "Bearer $token")
 
-    private suspend fun send(request: Request): Reply = suspendCancellableCoroutine { continuation ->
-        val call = client.newCall(request)
-        continuation.invokeOnCancellation { call.cancel() }
-        call.enqueue(object : Callback {
-            override fun onFailure(call: Call, e: IOException) = continuation.resumeWithException(e)
-            override fun onResponse(call: Call, response: Response) {
-                try {
-                    val reply = response.use { Reply(it.code, it.headers, it.body?.string().orEmpty()) }
-                    continuation.resume(reply)
-                } catch (failure: IOException) {
-                    continuation.resumeWithException(failure)
+    suspend fun download(token: String, remote: DriveFile, target: File) {
+        val u = url("drive/v3/files").newBuilder().addPathSegment(remote.id)
+            .addQueryParameter("alt", "media").build()
+        // The stream is cancellable through OkHttp. Read timeouts apply between bytes.
+        val downloadClient = client.newBuilder().callTimeout(0, TimeUnit.SECONDS).build()
+        val total = remote.size ?: throw DriveProtocolException()
+        val existing = target.length().takeIf { remote.md5 != null && it in 1 until total } ?: 0
+        val request = request(token, u).apply {
+            header("Accept-Encoding", "identity")
+            if (existing > 0) header("Range", "bytes=$existing-")
+        }.build()
+        exchange(request, downloadClient) { response ->
+            if (!response.isSuccessful) {
+                Reply(response.code, response.headers, response.body?.string().orEmpty()).checked()
+            }
+            val append = when (response.code) {
+                200 -> false
+                206 -> {
+                    if (existing == 0L ||
+                        response.header("Content-Range") != "bytes $existing-${total - 1}/$total"
+                    ) throw DriveProtocolException()
+                    true
+                }
+                else -> throw DriveProtocolException()
+            }
+            val body = response.body ?: throw DriveProtocolException()
+            body.byteStream().use { input ->
+                java.io.FileOutputStream(target, append).use { output ->
+                    val buffer = ByteArray(128 * 1024)
+                    var bytes = if (append) existing else 0
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        bytes += count
+                        if (bytes > total) throw DriveVerificationException()
+                        output.write(buffer, 0, count)
+                    }
+                    output.fd.sync()
                 }
             }
-        })
+        }
+        if (target.length() != total) throw IOException("Incomplete download")
+        remote.md5?.let { expected ->
+            val digest = java.security.MessageDigest.getInstance("MD5")
+            target.inputStream().use { input ->
+                val buffer = ByteArray(128 * 1024)
+                while (true) {
+                    currentCoroutineContext().ensureActive()
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    digest.update(buffer, 0, count)
+                }
+            }
+            if (!digest.digest().joinToString("") { "%02x".format(it) }.equals(expected, ignoreCase = true)) {
+                target.delete()
+                throw DriveVerificationException()
+            }
+        }
+    }
+
+    private suspend fun send(request: Request): Reply = exchange(request, client) {
+        Reply(it.code, it.headers, it.body?.string().orEmpty())
+    }
+
+    private suspend fun <T> exchange(request: Request, http: OkHttpClient, read: (Response) -> T): T {
+        val finished = CompletableDeferred<Unit>()
+        return try {
+            suspendCancellableCoroutine { continuation ->
+                val call = http.newCall(request)
+                continuation.invokeOnCancellation { call.cancel() }
+                call.enqueue(object : Callback {
+                    override fun onFailure(call: Call, e: IOException) {
+                        finished.complete(Unit)
+                        continuation.resumeWithException(e)
+                    }
+
+                    override fun onResponse(call: Call, response: Response) {
+                        val result = runCatching { response.use(read) }
+                        finished.complete(Unit)
+                        continuation.resumeWith(result)
+                    }
+                })
+            }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            // Wait for the cancelled call to close its file before the next attempt can write it.
+            withContext(NonCancellable) { finished.await() }
+            throw cancelled
+        }
     }
 }

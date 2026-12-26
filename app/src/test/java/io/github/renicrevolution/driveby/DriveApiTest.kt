@@ -48,10 +48,13 @@ class DriveApiTest {
         assertEquals("home", body.getJSONObject("appProperties").getString("drivebyRole"))
     }
 
-    @Test fun usesAllPagesWhenListingChildren() = runBlocking {
+    @Test fun exposesTheNextPageWithoutFetchingItEarly() = runBlocking {
         server.enqueue(json("""{"nextPageToken":"page+2","files":[{"id":"one","name":"One","mimeType":"application/pdf"}]}"""))
         server.enqueue(json("""{"files":[{"id":"two","name":"Two","mimeType":"image/jpeg","size":"200"}]}"""))
-        assertEquals(listOf("one", "two"), api.children("test-token", "folder").map { it.id })
+        val first = api.childrenPage("test-token", "folder")
+        assertEquals(listOf("one"), first.files.map { it.id })
+        assertEquals(1, server.requestCount)
+        assertEquals(listOf("two"), api.childrenPage("test-token", "folder", first.next).files.map { it.id })
         assertEquals("'folder' in parents and trashed = false", request().requestUrl?.queryParameter("q"))
         assertEquals("page+2", request().requestUrl?.queryParameter("pageToken"))
     }
@@ -131,9 +134,48 @@ class DriveApiTest {
         assertFalse(failure.message.orEmpty().contains("test-token"))
     }
 
+    @Test fun restoresUploadSessionAndUsesServerOffset() = runBlocking {
+        val chunk = 1024 * 1024
+        val file = content(chunk + 16)
+        val session = server.url("/upload/drive/v3/files?upload_id=previous")
+        server.enqueue(MockResponse().setResponseCode(308).setHeader("Range", "bytes=0-${chunk - 1}"))
+        server.enqueue(uploaded(file))
+        val item = Entry("content://sample", "A.pdf", file.length(), "application/pdf")
+        val progress = mutableListOf<Long>()
+        api.upload("test-token", "generated", "home", item, file, checksum(file),
+            previousSession = session.toString()) { progress += it }
+        assertEquals("bytes */${file.length()}", request().getHeader("Content-Range"))
+        val remainder = request()
+        assertEquals(16L, remainder.bodySize)
+        assertEquals(listOf(chunk.toLong()), progress)
+    }
+
+    @Test fun resumesAnOfflineDownloadUsingRangeAndVerifiesTheFullCopy() = runBlocking {
+        val complete = content(9)
+        val expected = complete.readBytes()
+        val partial = temporary.newFile().apply { writeBytes(expected.copyOfRange(0, 4)) }
+        val item = DriveFile("generated", "A.pdf", "application/pdf", 9, checksum(complete), listOf("home"))
+        server.enqueue(MockResponse().setResponseCode(206).setHeader("Content-Range", "bytes 4-8/9")
+            .setBody(okio.Buffer().write(expected.copyOfRange(4, 9))))
+        api.download("test-token", item, partial)
+        assertEquals("bytes=4-", request().getHeader("Range"))
+        assertTrue(expected.contentEquals(partial.readBytes()))
+    }
+
+    @Test fun replacesPartialBytesWhenServerIgnoresRange() = runBlocking {
+        val complete = content(9)
+        val expected = complete.readBytes()
+        val partial = temporary.newFile().apply { writeBytes(byteArrayOf(100)) }
+        val item = DriveFile("generated", "A.pdf", "application/pdf", 9, checksum(complete), listOf("home"))
+        server.enqueue(MockResponse().setBody(okio.Buffer().write(expected)))
+        api.download("test-token", item, partial)
+        assertEquals("bytes=1-", request().getHeader("Range"))
+        assertTrue(expected.contentEquals(partial.readBytes()))
+    }
+
     private suspend fun send(file: File, progress: (Long) -> Unit = {}) = api.upload(
         "test-token", "generated", "home", Entry("content://sample", "A.pdf", file.length(), "application/pdf"),
-        file, checksum(file), progress,
+        file, checksum(file), progress = progress,
     )
 
     private fun content(size: Int) = temporary.newFile().apply {
