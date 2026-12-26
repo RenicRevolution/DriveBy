@@ -20,9 +20,7 @@ JDK 17 ve Android SDK 35 kullanın. `./gradlew :app:testDebugUnitTest :app:assem
 
 GitHub’a giriş yapın. [Actions](https://github.com/RenicRevolution/DriveBy/actions) sekmesinde `main` dalındaki başarılı bir Android derlemesini açın. **Artifacts** altında **DriveBy-alpha** arşivini indirip çıkarın ve `DriveBy-alpha.apk` dosyasını kurun. Alfa sürümü **DriveBy-debug** ile aynı telefonda ayrı bir uygulama olarak çalışır. Hata ayıklama sertifikası değişebilir. İmzasız dosya yalnızca derleme sürecinde kullanılır.
 
-Alfa paket adı `io.github.renicrevolution.driveby.alpha` ve Android OAuth için sertifikanın SHA-1 parmak izi `5D:00:81:17:D5:85:46:7B:37:8B:E1:0C:AB:7D:4F:60:2A:AA:A5:76`. Kararlı sürüm için ayrı anahtar ve OAuth istemcisi gerekir.
 
-Depo yöneticisi, şifreli PKCS#12 anahtar deposunun (`driveby-alpha`) Base64 içeriğini `DRIVEBY_ALPHA_KEYSTORE_B64`, parolasını ise `DRIVEBY_ALPHA_PASSWORD` adlı GitHub Actions sırlarına kaydeder. Güvenli bir yedeği ayrı tutun. Kurulumdan sonra Android iş akışını main dalında elle başlatın. İş akışı APK’yı yayımlamadan önce sertifikayı doğrular. İki değer de tanımlanana kadar imzalı alfa APK’sı üretilmez.
 
 ## Gizlilik
 
